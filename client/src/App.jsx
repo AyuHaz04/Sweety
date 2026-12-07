@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api, SLOTS, today, level } from './api.js';
 import MonthChart from './Chart.jsx';
+import ReadingForm from './ReadingForm.jsx';
 
 function Auth({ onAuth }) {
   const [mode, setMode] = useState('login');
