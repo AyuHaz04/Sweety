@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api, SLOTS, today, level } from './api.js';
+import MonthChart from './Chart.jsx';
 
 function Auth({ onAuth }) {
   const [mode, setMode] = useState('login');
@@ -124,6 +125,7 @@ export default function App() {
         <Stat title="Month-to-date" r={report.mtd} />
         <Stat title="Last month" r={report.monthly} />
       </div>}
+       {report && <MonthChart date={date} refresh={report} />}
     </main>
   );
 }
