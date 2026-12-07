@@ -48,6 +48,18 @@ app.post('/api/auth/login', wrap(async (req, res) => {
   res.json({ token: jwt.sign({ id: u.id }, SECRET, { expiresIn: '7d' }), user: { id: u.id, name: u.name } });
 }));
 
+app.get('/api/readings/series', auth, wrap(async (req, res) => {
+  const month = req.query.month || todayStr().slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'Month must look like 2026-10.' });
+  const [y, m] = month.split('-').map(Number);
+  const from = `${month}-01`;
+  const to = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); // last day of month
+  const { rows } = await pool.query(
+    `SELECT ${COLS} FROM readings WHERE user_id=$1 AND reading_date BETWEEN $2 AND $3 ORDER BY reading_date`,
+    [req.userId, from, to]);
+  res.json({ month, daysInMonth: Number(to.slice(8)), data: rows });
+}));
+
 app.get('/api/readings', auth, wrap(async (req, res) => {
   const { date } = req.query;
   const page = Math.max(1, Number(req.query.page) || 1);
