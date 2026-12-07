@@ -9,6 +9,7 @@ Record up to 4 blood glucose readings a day and see daily, month-to-date and las
 - Reports: highest, lowest, average (1 decimal), count + friendly empty state; daily report lists each reading with its slot
 - **Bonus:** pagination on `GET /api/readings?page=1&limit=20`, `docker-compose.yml` for PostgreSQL
 - Validation is enforced twice: in the API and by DB constraints (`CHECK`, `UNIQUE (user, date, slot)`)
+- **Bonus:** line chart of readings over the month (Recharts, one line per slot), pagination on `GET /api/readings`, `docker-compose.yml` for PostgreSQL
 
 ## Setup
 Requires Node 18+ and Docker (or any PostgreSQL 14+).
@@ -43,6 +44,7 @@ cd server && npm test   # validation rules + report date ranges (node:test, no D
 | GET | /api/readings?date=&page=&limit= | paginated, own readings only |
 | POST / PUT / DELETE | /api/readings(/:id) | validated |
 | GET | /api/reports?date=YYYY-MM-DD | daily, mtd, monthly |
+| GET | /api/readings/series?month=YYYY-MM | all readings in a month, for the chart |
 
 ## Notes
 **Assumptions**
