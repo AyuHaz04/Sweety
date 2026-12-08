@@ -1,7 +1,49 @@
+# Starts everything:  docker compose up --build
+#   app → http://localhost:8080      API → http://localhost:4000
+# Seed demo data once:  docker compose exec server npm run seed
+x-server-env: &server-env
+  DATABASE_URL: postgresql://sweety:sweety@db:5432/sweety
+  REDIS_URL: redis://redis:6379
+  JWT_SECRET: change-me-in-real-deployments
+
 services:
   db:
     image: postgres:16
-    environment: { POSTGRES_USER: sweety, POSTGRES_PASSWORD: sweety, POSTGRES_DB: sweety }
+    environment:
+      POSTGRES_USER: sweety
+      POSTGRES_PASSWORD: sweety
+      POSTGRES_DB: sweety
     ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
-volumes: { pgdata: {} }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sweety"]
+      interval: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  server:
+    build: ./server
+    environment: *server-env
+    ports: ["4000:4000"]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  worker:
+    build: ./server
+    command: ["node", "src/worker.js"]
+    environment: *server-env
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  client:
+    build: ./client
+    ports: ["8080:80"]
+    depends_on: [server]
+
+volumes:
+  pgdata: {}
