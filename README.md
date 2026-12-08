@@ -32,6 +32,13 @@ npm install
 npm run dev          # http://localhost:5173 (proxies /api to the server)
 ```
 
+## Bonus features
+- **Doctor role:** register as a doctor. Patients assign themselves under "My doctor" by entering the doctor's email. Doctors see only their own patients' reports (`/api/doctor/...`, 404 for anyone else). Demo doctor: `doctor@sweety.app` / `doctor1234`.
+- **Redis cache:** reports are cached for 5 minutes. Any add/edit/delete bumps that user's cache version, so stale data is never served. The `X-Cache: HIT|MISS` response header shows it working. Redis is optional: without `REDIS_URL` the API simply skips caching.
+- **BullMQ reminders:** `npm run worker` schedules a daily 20:00 job that logs a reminder for every patient with fewer than 4 readings today. `npm run remind` also runs it once immediately. Needs Redis.
+- **Docker, whole app:** `docker compose up --build` starts PostgreSQL, Redis, API, worker and client. Open http://localhost:8080, then run `docker compose exec server npm run seed`.
+  To run only the databases while developing locally: `docker compose up -d db redis`.
+
 ## Tests
 ```bash
 cd server && npm test   # validation rules + report date ranges (node:test, no DB needed)
@@ -55,4 +62,4 @@ cd client && npm test   # reading form behaviour (Vitest + React Testing Library
 - Colour hints (<70 low, >180 high) are a rough visual guide, not medical advice.
 - Dates are stored as PostgreSQL `DATE` and returned as plain strings to avoid timezone shifts.
 
-**With more time:** Recharts line chart, API integration tests with a test DB,Redis report caching, refresh tokens / rate limiting, doctor role.
+**With more time:** API integration tests against a test database, refresh tokens and rate limiting, a doctor-initiated patient invitation flow (today patients assign themselves), per-user reminder time zones.
