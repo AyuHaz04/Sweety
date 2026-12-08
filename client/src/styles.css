@@ -214,3 +214,19 @@ dd {
 .chart {
   width: 100%;
 }
+
+
+/* ---------- Doctor view ---------- */
+.pill {
+  border-radius: 999px;
+}
+
+.pill.active {
+  background: var(--brand);
+  color: #fff;
+  border-color: var(--brand);
+}
+
+.doctor-list li {
+  grid-template-columns: 1fr auto;
+}

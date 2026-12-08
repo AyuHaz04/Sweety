@@ -4,7 +4,8 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { pool } from './db.js';
 import { validateReading, todayStr } from './validation.js';
-import { reportRanges } from './dates.js';
+import { getReport, invalidate } from './reports.js';
+import { doctorRoutes } from './doctor.js';
 
 const SECRET = process.env.JWT_SECRET || 'dev-secret';
 const COLS = `id, to_char(reading_date,'YYYY-MM-DD') AS date, slot, value`;
@@ -13,7 +14,9 @@ const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 function auth(req, res, next) {
   try {
     const token = (req.headers.authorization || '').replace('Bearer ', '');
-    req.userId = jwt.verify(token, SECRET).id;
+    const payload = jwt.verify(token, SECRET);
+    req.userId = payload.id;
+    req.role = payload.role || 'patient';
     next();
   } catch { res.status(401).json({ error: 'Please log in.' }); }
 }
@@ -23,16 +26,17 @@ app.use(cors());
 app.use(express.json());
 
 app.post('/api/auth/register', wrap(async (req, res) => {
-  const { name = '', email = '', password = '' } = req.body;
+  const { name = '', email = '', password = '', role = 'patient' } = req.body;
   if (!name.trim()) return res.status(400).json({ error: 'Name is required.' });
   if (!/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email.' });
+  if (!['patient', 'doctor'].includes(role)) return res.status(400).json({ error: 'Role must be patient or doctor.' });
   if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   const hash = await bcrypt.hash(password, 10);
   try {
     const { rows } = await pool.query(
-      'INSERT INTO users (name,email,password_hash) VALUES ($1,$2,$3) RETURNING id,name',
-      [name.trim(), email.toLowerCase(), hash]);
-    res.status(201).json({ token: jwt.sign({ id: rows[0].id }, SECRET, { expiresIn: '7d' }), user: rows[0] });
+      'INSERT INTO users (name,email,password_hash,role) VALUES ($1,$2,$3,$4) RETURNING id,name,role',
+      [name.trim(), email.toLowerCase(), hash, role]);
+    res.status(201).json({ token: jwt.sign({ id: rows[0].id, role }, SECRET, { expiresIn: '7d' }), user: rows[0] });
   } catch (e) {
     if (e.code === '23505') return res.status(409).json({ error: 'An account with this email already exists.' });
     throw e;
@@ -45,7 +49,7 @@ app.post('/api/auth/login', wrap(async (req, res) => {
   const u = rows[0];
   if (!u || !(await bcrypt.compare(password, u.password_hash)))
     return res.status(401).json({ error: 'Incorrect email or password.' });
-  res.json({ token: jwt.sign({ id: u.id }, SECRET, { expiresIn: '7d' }), user: { id: u.id, name: u.name } });
+  res.json({ token: jwt.sign({ id: u.id, role: u.role }, SECRET, { expiresIn: '7d' }), user: { id: u.id, name: u.name, role: u.role } });
 }));
 
 app.get('/api/readings/series', auth, wrap(async (req, res) => {
@@ -85,6 +89,7 @@ app.post('/api/readings', auth, wrap(async (req, res) => {
   const { rows } = await pool.query(
     `INSERT INTO readings (user_id,reading_date,slot,value) VALUES ($1,$2,$3,$4) RETURNING ${COLS}`,
     [req.userId, date, slot, Number(value)]);
+  await invalidate(req.userId);
   res.status(201).json(rows[0]);
 }));
 
@@ -98,31 +103,24 @@ app.put('/api/readings/:id', auth, wrap(async (req, res) => {
   const { rows } = await pool.query(
     `UPDATE readings SET reading_date=$1, slot=$2, value=$3 WHERE id=$4 RETURNING ${COLS}`,
     [date, slot, Number(value), id]);
+  await invalidate(req.userId);
   res.json(rows[0]);
 }));
 
 app.delete('/api/readings/:id', auth, wrap(async (req, res) => {
   const r = await pool.query('DELETE FROM readings WHERE id=$1 AND user_id=$2', [Number(req.params.id), req.userId]);
   if (!r.rowCount) return res.status(404).json({ error: 'Reading not found.' });
+  await invalidate(req.userId);
   res.status(204).end();
 }));
 
 app.get('/api/reports', auth, wrap(async (req, res) => {
   const date = req.query.date || todayStr();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Please choose a valid date.' });
-  const ranges = reportRanges(date);
-  const out = {};
-  for (const [key, { from, to }] of Object.entries(ranges)) {
-    const { rows } = await pool.query(
-      `SELECT MAX(value) highest, MIN(value) lowest, ROUND(AVG(value),1)::float average, COUNT(*)::int count
-       FROM readings WHERE user_id=$1 AND reading_date BETWEEN $2 AND $3`, [req.userId, from, to]);
-    out[key] = { from, to, ...rows[0], empty: rows[0].count === 0 };
-  }
-  out.daily.readings = (await pool.query(
-    `SELECT ${COLS} FROM readings WHERE user_id=$1 AND reading_date=$2
-     ORDER BY array_position(ARRAY['morning','after_breakfast','after_lunch','after_dinner'], slot)`,
-    [req.userId, date])).rows;
-  res.json(out);
+  const { report, cached } = await getReport(req.userId, date);
+  res.set('X-Cache', cached ? 'HIT' : 'MISS').json(report); // handy to show caching works
 }));
+
+doctorRoutes(app, auth, wrap);
 
 app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: 'Something went wrong.' }); });

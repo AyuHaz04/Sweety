@@ -9,3 +9,7 @@ CREATE TABLE IF NOT EXISTS readings (
   value INT NOT NULL CHECK (value BETWEEN 40 AND 600),
   UNIQUE (user_id, reading_date, slot));
 CREATE INDEX IF NOT EXISTS idx_readings_user_date ON readings (user_id, reading_date);
+
+-- Doctor role: users are 'patient' or 'doctor'; a patient may be assigned to one doctor
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'patient' CHECK (role IN ('patient','doctor'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS doctor_id INT REFERENCES users(id) ON DELETE SET NULL;

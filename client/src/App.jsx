@@ -2,10 +2,13 @@ import { useState, useEffect, useCallback } from 'react';
 import { api, SLOTS, today, level } from './api.js';
 import MonthChart from './Chart.jsx';
 import ReadingForm from './ReadingForm.jsx';
+import Stat from './Stat.jsx';
+import DoctorCard from './DoctorCard.jsx';
+import DoctorApp from './DoctorApp.jsx';
 
 function Auth({ onAuth }) {
   const [mode, setMode] = useState('login');
-  const [f, setF] = useState({ name: '', email: '', password: '' });
+  const [f, setF] = useState({ name: '', email: '', password: '', role: 'patient' });
   const [error, setError] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   async function submit(e) {
@@ -20,6 +23,12 @@ function Auth({ onAuth }) {
       <h1>🩸 Sweety</h1>
       <p className="muted">{mode === 'login' ? 'Log in to track your glucose' : 'Create your account'}</p>
       {mode === 'register' && <input placeholder="Name" value={f.name} onChange={set('name')} />}
+      {mode === 'register' && (
+        <select value={f.role} onChange={set('role')} aria-label="Account type">
+          <option value="patient">I'm a patient</option>
+          <option value="doctor">I'm a doctor</option>
+        </select>
+      )}
       <input placeholder="Email" type="email" value={f.email} onChange={set('email')} />
       <input placeholder="Password" type="password" value={f.password} onChange={set('password')} />
       {error && <div className="error" role="alert">{error}</div>}
@@ -31,25 +40,7 @@ function Auth({ onAuth }) {
   );
 }
 
-function Stat({ title, r }) {
-  return (
-    <div className="card stat">
-      <h3>{title}</h3>
-      <div className="muted small">{r.from === r.to ? r.from : `${r.from} → ${r.to}`}</div>
-      {r.empty ? <p className="muted">No readings yet — nothing to report for this period. 🌱</p> : (
-        <dl>
-          <div><dt>Highest</dt><dd className={level(r.highest)}>{r.highest}</dd></div>
-          <div><dt>Lowest</dt><dd className={level(r.lowest)}>{r.lowest}</dd></div>
-          <div><dt>Average</dt><dd>{r.average.toFixed(1)}</dd></div>
-          <div><dt>Readings</dt><dd>{r.count}</dd></div>
-        </dl>
-      )}
-    </div>
-  );
-}
-
-export default function App() {
-  const [user, setUser] = useState(null);
+function PatientApp({ onLogout }) {
   const [date, setDate] = useState(today());
   const [report, setReport] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -57,26 +48,23 @@ export default function App() {
 
   const load = useCallback(async () => {
     try { setReport(await api(`/reports?date=${date}`)); setError(''); }
-    catch (err) { if (err.message === 'Please log in.') logout(); else setError(err.message); }
+    catch (err) { if (err.message === 'Please log in.') onLogout(); else setError(err.message); }
   }, [date]);
 
-  useEffect(() => { if (localStorage.getItem('token')) setUser({}); }, []);
-  useEffect(() => { if (user) load(); }, [user, load]);
+  useEffect(() => { load(); }, [load]);
 
-  const logout = () => { localStorage.removeItem('token'); setUser(null); setReport(null); };
   async function remove(id) {
     if (!confirm('Delete this reading?')) return;
     try { await api(`/readings/${id}`, { method: 'DELETE' }); load(); } catch (err) { setError(err.message); }
   }
 
-  if (!user) return <Auth onAuth={setUser} />;
   return (
     <main>
       <header>
         <h1>🩸 Sweety</h1>
         <div className="row">
           <input type="date" max={today()} value={date} onChange={(e) => { setDate(e.target.value); setEditing(null); }} aria-label="Select date" />
-          <button onClick={logout}>Log out</button>
+          <button onClick={onLogout}>Log out</button>
         </div>
       </header>
       {error && <div className="error" role="alert">{error}</div>}
@@ -101,7 +89,24 @@ export default function App() {
         <Stat title="Month-to-date" r={report.mtd} />
         <Stat title="Last month" r={report.monthly} />
       </div>}
-       {report && <MonthChart date={date} refresh={report} />}
+      {report && <MonthChart date={date} refresh={report} />}
+      <DoctorCard />
     </main>
   );
+}
+
+export default function App() {
+  const [me, setMe] = useState(null);
+  const [checking, setChecking] = useState(!!localStorage.getItem('token'));
+
+  useEffect(() => {
+    if (!checking) return;
+    api('/me').then(setMe).catch(() => localStorage.removeItem('token')).finally(() => setChecking(false));
+  }, []);
+
+  const logout = () => { localStorage.removeItem('token'); setMe(null); };
+
+  if (checking) return null;
+  if (!me) return <Auth onAuth={setMe} />;
+  return me.role === 'doctor' ? <DoctorApp onLogout={logout} /> : <PatientApp onLogout={logout} />;
 }
